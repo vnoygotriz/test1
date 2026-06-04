@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flashcard Ultimate</title>
+
+<style>
+:root {
+  --bg:#121212;
+  --card-q:#1e1e1e;
+  --card-a:#2a2a2a;
+  --text:#fff;
+}
+
+.light {
+  --bg:#f5f5f5;
+  --card-q:#fff;
+  --card-a:#eaeaea;
+  --text:#000;
+}
+
+* { box-sizing:border-box; }
+
+body {
+  margin:0;
+  font-family:Arial;
+  background:var(--bg);
+  color:var(--text);
+  min-height:100vh;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  padding:10px;
+}
+
+/* container */
+.container {
+  width:100%;
+  max-width:420px;
+}
+
+/* textarea */
+textarea {
+  width:100%;
+  height:120px;
+  margin-bottom:10px;
+  border-radius:8px;
+  border:none;
+  padding:10px;
+  background:#1e1e1e;
+  color:white;
+}
+
+.hidden { display:none; }
+
+/* card */
+.card {
+  width:100%;
+  height:220px;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  border-radius:12px;
+  padding:20px;
+  text-align:center;
+  font-weight:600;
+  cursor:pointer;
+}
+
+.question { background:var(--card-q); }
+.answer { background:var(--card-a); }
+
+/* progress */
+.progress {
+  height:6px;
+  background:#333;
+  border-radius:5px;
+  margin-bottom:10px;
+}
+.bar {
+  height:100%;
+  width:0%;
+  background:#4caf50;
+}
+
+/* controls */
+.controls {
+  display:flex;
+}
+.controls button {
+  flex:1;
+  margin:5px;
+  padding:12px;
+  background:#333;
+  border:none;
+  border-radius:8px;
+  color:white;
+}
+
+/* bookmark */
+.bookmark-btn {
+  position:fixed;
+  bottom:15px;
+  left:15px;
+  width:50px;
+  height:50px;
+  background:#333;
+  border-radius:50%;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  cursor:pointer;
+}
+
+.bookmark-btn svg {
+  width:22px;
+  fill:white;
+}
+.bookmark-btn.active svg {
+  fill:#2ecc71;
+}
+
+/* menu */
+.menu-btn {
+  position:fixed;
+  top:15px;
+  left:15px;
+  font-size:22px;
+  cursor:pointer;
+  z-index:1002;
+}
+
+.overlay {
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,0.5);
+  display:none;
+  z-index:1000;
+}
+.overlay.show { display:block; }
+
+.menu {
+  position:fixed;
+  top:0;
+  left:0;
+  width:250px;
+  height:100%;
+  background:#1e1e1e;
+  padding:20px;
+  transform:translateX(-100%);
+  transition:0.3s;
+  z-index:1001;
+}
+
+.menu.show { transform:translateX(0); }
+
+.menu button {
+  width:100%;
+  margin:8px 0;
+  padding:10px;
+  background:#333;
+  border:none;
+  border-radius:6px;
+  color:white;
+}
+
+.marked-item {
+  padding:6px;
+  border-bottom:1px solid #444;
+  cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+
+<div class="menu-btn" onclick="openMenu()">☰</div>
+<div class="overlay" id="overlay" onclick="closeMenu()"></div>
+
+<div class="menu" id="menu">
+  <button onclick="start()">▶ Mulai</button>
+  <button onclick="toggleInput()">✏️ Toggle Input</button>
+  <button onclick="toggleTheme()">🌙 Theme</button>
+  <button onclick="toggleMode()">🔁 Mode Marked</button>
+
+  <div id="markedList"></div>
+</div>
+
+<div class="container">
+
+<textarea id="input">
+Apa itu HTML? = HTML adalah bahasa markup
+Apa itu CSS? = CSS untuk styling
+Apa itu JavaScript? = JavaScript membuat web interaktif
+</textarea>
+
+<div class="progress"><div class="bar" id="bar"></div></div>
+
+<div id="card" class="card"></div>
+
+<div class="controls">
+  <button onclick="prev()">⬅️</button>
+  <button onclick="next()">➡️</button>
+</div>
+
+</div>
+
+<div class="bookmark-btn" id="bookmarkBtn" onclick="toggleMark()">
+<svg viewBox="0 0 24 24">
+<path d="M6 2h12v20l-6-4-6 4z"/>
+</svg>
+</div>
+
+<script>
+const card = document.getElementById("card");
+const bar = document.getElementById("bar");
+const input = document.getElementById("input");
+const bookmarkBtn = document.getElementById("bookmarkBtn");
+const menu = document.getElementById("menu");
+const overlay = document.getElementById("overlay");
+
+let data = [];
+let originalData = [];
+let index = 0;
+let showAnswer = false;
+let markedOnly = false;
+
+/* MENU */
+function openMenu(){
+  menu.classList.add("show");
+  overlay.classList.add("show");
+}
+function closeMenu(){
+  menu.classList.remove("show");
+  overlay.classList.remove("show");
+}
+
+/* STORAGE */
+function save(){
+  localStorage.setItem("marks", JSON.stringify(originalData.map(d=>d.marked)));
+}
+function load(){
+  return JSON.parse(localStorage.getItem("marks")||"[]");
+}
+
+/* PARSE */
+function parse(){
+  let saved = load();
+
+  originalData = input.value.split("\n")
+    .map(l=>l.split("="))
+    .filter(p=>p.length===2)
+    .map((p,i)=>({
+      id:i,
+      q:p[0].trim(),
+      a:p[1].trim(),
+      marked:saved[i]||false
+    }));
+
+  data = markedOnly 
+    ? originalData.filter(d=>d.marked)
+    : [...originalData];
+}
+
+/* START */
+function start(){
+  parse();
+  index=0;
+  showAnswer=false;
+  render();
+  closeMenu();
+}
+
+/* RENDER */
+function render(){
+  let c = data[index];
+
+  if(!c){
+    card.textContent="Selesai 🎉";
+    return;
+  }
+
+  card.className="card "+(showAnswer?"answer":"question");
+  card.textContent = showAnswer ? c.a : c.q;
+
+  bar.style.width = ((index+1)/data.length)*100+"%";
+
+  bookmarkBtn.classList.toggle("active", c.marked);
+
+  renderList();
+}
+
+/* NAV */
+function next(){
+  if(!showAnswer){
+    showAnswer = true;
+  } else {
+    if(index < data.length-1){
+      index++;
+      showAnswer=false;
+    }
+  }
+  render();
+}
+
+function prev(){
+  if(index>0){
+    index--;
+    showAnswer=false;
+  }
+  render();
+}
+
+/* CLICK */
+card.onclick = next;
+
+/* BOOKMARK */
+function toggleMark(){
+  let c = data[index];
+
+  if(!showAnswer){
+    c.marked = !c.marked;
+
+    let orig = originalData.find(x=>x.id===c.id);
+    if(orig) orig.marked = c.marked;
+
+    save();
+  }
+  render();
+}
+
+/* LIST */
+function renderList(){
+  let el = document.getElementById("markedList");
+
+  el.innerHTML = originalData
+    .map((d,i)=> d.marked 
+      ? `<div class="marked-item" onclick="jump(${i})">${d.q}</div>` 
+      : "")
+    .join("");
+}
+
+function jump(i){
+  parse();
+  index = i;
+  showAnswer=false;
+  render();
+  closeMenu();
+}
+
+/* MODE */
+function toggleMode(){
+  markedOnly = !markedOnly;
+  start();
+}
+
+/* UI */
+function toggleInput(){
+  input.classList.toggle("hidden");
+}
+
+function toggleTheme(){
+  document.body.classList.toggle("light");
+}
+</script>
+
+</body>
+</html>
